@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Synthia Swarm</string>
+
+    <string name="nav_organism">Organism</string>
+    <string name="nav_morph">Morph Lab</string>
+    <string name="nav_hexcodec">HexCodec</string>
+    <string name="nav_codex">Codex</string>
+
+    <string name="header_title">Synthia</string>
+    <string name="header_subtitle">// LIVING ORGANISM &amp; SWARM</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_step">Step</string>
+    <string name="action_undo">Back / Undo</string>
+    <string name="action_reset">Reset</string>
+
+    <string name="metric_reserve">Reserve</string>
+    <string name="metric_tissue">Tissue</string>
+    <string name="metric_units">Units</string>
+    <string name="label_motor_pressure">Motor pressure</string>
+    <string name="label_space_unresolved">Space: %1$d cross-dim bonds (unresolved)</string>
+
+    <string name="section_feed_title">Feed the organism</string>
+    <string name="section_feed_desc">Virtual nutrient packets become material for real primitives. Tissue grows on successful processing.</string>
+    <string name="action_rest">Stop feeding / Rest</string>
+    <string name="action_resonate">+ Resonance</string>
+    <string name="action_dissonance">- Dissonance</string>
+
+    <string name="section_throat_title">Throat · Words as directives</string>
+    <string name="hint_utterance">Say something to the swarm</string>
+    <string name="action_speak">Speak</string>
+    <string name="action_manifest">Manifest</string>
+    <string name="mode_build">Build</string>
+    <string name="mode_respond">Respond</string>
+    <string name="mode_fix">Fix</string>
+
+    <string name="section_senses_title">Environmental senses</string>
+    <string name="action_chem_pulse">Virtual chem pulse</string>
+    <string name="action_imu_toggle">Motion sensor</string>
+    <string name="action_light_toggle">Light sensor</string>
+    <string name="action_hum_toggle">Harmonic hum</string>
+    <string name="action_speech_toggle">Device TTS</string>
+    <string name="action_palette">Palette</string>
+
+    <string name="section_surface_title">Grown surface pieces</string>
+    <string name="section_journal_title">Experience &amp; provenance journal</string>
+    <string name="action_export_journal">Export JSON</string>
+    <string name="disclaimer_organism">Experimental embodiment of DynamicSwarm. Virtual resource units are simulated, not biological. Space mapping remains unresolved; no claims of sentience.</string>
+
+    <string name="morph_title">HexaSwarm Morph Interface</string>
+    <string name="morph_subtitle">Tap empty space to seed primitive units · Tap a cluster to morph into a control automaton</string>
+    <string name="morph_step_all">Step Automata</string>
+    <string name="morph_clear">Clear</string>
+    <string name="morph_seed">Seed Swarm</string>
+
+    <string name="hexcodec_title">HexCodec, Ternary &amp; Temporal Lab</string>
+    <string name="codex_title">Human Design, Klein &amp; AutoCode Codex</string>
+</resources>

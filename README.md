@@ -1,11 +1,16 @@
-<div align="center">
+# Experiential Swarm
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Synthia's decentralized computational organism research: successful working pieces and selected visual results, preserved as independent source snapshots rather than merged or rewritten.
 
-  <h1>Built with AI Studio</h2>
+## Source
+- [Dual swarm](source/dual-swarm): primitives, dimensional rules, self-assembly, novelty and formation.
+- [Local ATO (v64)](source/v64-local): local culture, bond gossip and organism integration.
+- [Living organism](source/organism): multisensory embodiment, resource accounting, peer memory, voice and journal.
+- [HexCodec](source/hexcodec): Boolean/hexagram encoding, orientation, temporal/ternary logic, code and art.
+- [Demonstrations](demonstrations): selected outputs from the swarm experiments.
+- [Evidence](evidence): actual test outcomes and limits.
+- [Experiential memory architecture](docs/experiential-memory.md): the next research direction.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+The swarm is the interface. Native primitives combine into tools, then recursively into larger structures. No central governing model is required. A quantized language model may provide optional directives; the body and local rules execute the behavior.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+Human Design is a symbolic configuration framework here, not an experimentally established biological model. Simulated histories are not actual user memories. Consciousness is not demonstrated.
