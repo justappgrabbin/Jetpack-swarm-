@@ -167,11 +167,34 @@ object HexaMorphEngine {
             } else it
         }
         val s = stepped ?: return state
+        val clusterUnits = state.units.filter { it.automatonId == s.id }
+        val primSummary = if (clusterUnits.isNotEmpty()) {
+            val lead = clusterUnits.first()
+            val v = lead.primitive.op(s.state, clusterUnits.size)
+            "${lead.primitive.name}(${s.state},${clusterUnits.size})=$v"
+        } else {
+            s.primitivesSummary
+        }
         return state.copy(
             automata = updated,
             selectedAutomatonId = s.id,
-            lastEvent = "Stepped ${s.label} (${s.kind.label}) -> state ${s.state}",
+            lastEvent = "Pressed ${s.label} (${s.kind.label}) -> state ${s.state} [$primSummary]",
         )
+    }
+
+    fun teachControlButton(state: MorphLabState, rng: Random = Random.Default): MorphLabState {
+        val existingLoose = state.units.filter { !it.isControl }
+        val seededState = if (existingLoose.size < 4) {
+            val nx = 0.25f + (state.automata.size % 3) * 0.25f
+            val ny = 0.35f + ((state.automata.size / 3) % 2) * 0.3f
+            state.copy(units = spawnUnits(state.units, nx, ny, 8, rng))
+        } else {
+            state
+        }
+        val anchor = seededState.units.firstOrNull { !it.isControl }
+        val tx = anchor?.x ?: 0.5f
+        val ty = anchor?.y ?: 0.5f
+        return handleTap(seededState, tx, ty, rng)
     }
 
     fun stepAllAutomata(state: MorphLabState): MorphLabState {

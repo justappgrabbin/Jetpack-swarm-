@@ -55,12 +55,27 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AddBox
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
 import com.example.core.autocode.MechanicRule
 import com.example.core.ontology.HdCenter
 import com.example.core.semantic.DocumentIngestor
 import com.example.core.swarm.HexCodecEngine
 import com.example.core.swarm.HexTernary
+import com.example.core.swarm.SwarmDeckState
 import com.example.core.world.PropKind
+import kotlin.math.cos
+import kotlin.math.sin
 import com.example.data.CodexEvaluationEntity
 import com.example.ui.CodexUiState
 import com.example.ui.HexCodecUiState
@@ -476,6 +491,10 @@ fun KleinWorldPanel(
     onStepWorld: (Float, Float) -> Unit,
 ) {
     val world = state.worldState
+    var cameraYawRad by remember { mutableFloatStateOf(0.45f) }
+    var cameraPitchRad by remember { mutableFloatStateOf(0.32f) }
+    var showTopDownOverlay by remember { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             DocumentIngestor.CURATED_PRESETS.forEachIndexed { idx, (title, _) ->
@@ -486,52 +505,216 @@ fun KleinWorldPanel(
                     modifier = Modifier.testTag("codex_preset_$idx"),
                 )
             }
+            FilterChip(
+                selected = showTopDownOverlay,
+                onClick = { showTopDownOverlay = !showTopDownOverlay },
+                label = { Text(if (showTopDownOverlay) "2D Map View" else "3D Perspective", style = MaterialTheme.typography.labelSmall) },
+                leadingIcon = { Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                modifier = Modifier.testTag("world_view_mode_chip"),
+            )
         }
-        state.chapters.firstOrNull()?.let { ch ->
-            Surface(color = Color(0xFF0C1523), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Ch ${ch.chapterNumber}: ${ch.title}", style = MaterialTheme.typography.titleSmall, color = AmberAccent)
-                    Text(ch.prose, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        Canvas(
+
+        // Interactive 3D Perspective / Map Canvas driven by WorldGenerator & SkeletonAnimator
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1.5f)
-                .background(Color(0xFF080D18), RoundedCornerShape(12.dp))
-                .semantics { contentDescription = "Top-down map of streamed procedural world chunks, buildings, doors, lanterns, and character positions." },
-        ) {
-            val px = world.player.x
-            val pz = world.player.z
-            val scale = size.minDimension / 26f
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.5f
-
-            world.buildings.forEach { b ->
-                val bx = cx + (b.x - px) * scale
-                val bz = cy + (b.z - pz) * scale
-                val bw = b.width * scale
-                val bd = b.depth * scale
-                drawRect(color = Color(0xFF283755), topLeft = Offset(bx - bw * 0.5f, bz - bd * 0.5f), size = Size(bw, bd))
-            }
-            world.props.forEach { p ->
-                val rx = cx + (p.x - px) * scale
-                val rz = cy + (p.z - pz) * scale
-                val col = when (p.kind) {
-                    PropKind.ASTROLABE_OBELISK -> AmberAccent
-                    PropKind.LANTERN_POST -> Color(0xFFFFE082)
-                    PropKind.HINGED_DOOR -> CyanAccent
-                    PropKind.SITTABLE_CHAIR -> VioletAccent
+                .aspectRatio(1.45f)
+                .background(Color(0xFF070B15), RoundedCornerShape(12.dp))
+                .border(1.dp, CyanAccent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                .pointerInput(Unit) {
+                    detectDragGestures { _, dragAmount ->
+                        cameraYawRad += dragAmount.x * 0.008f
+                        cameraPitchRad = (cameraPitchRad + dragAmount.y * 0.005f).coerceIn(0.12f, 0.95f)
+                    }
                 }
-                drawCircle(color = col, radius = 4.dp.toPx(), center = Offset(rx, rz))
+                .testTag("world_3d_viewport"),
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics { contentDescription = "Interactive 3D perspective projection of Swarm procedural world buildings, props, trees, and articulated characters. Drag to orbit camera." },
+            ) {
+                val w = size.width
+                val h = size.height
+
+                if (showTopDownOverlay) {
+                    val px = world.player.x
+                    val pz = world.player.z
+                    val scale = size.minDimension / 26f
+                    val cx = w * 0.5f
+                    val cy = h * 0.5f
+                    world.buildings.forEach { b ->
+                        val bx = cx + (b.x - px) * scale
+                        val bz = cy + (b.z - pz) * scale
+                        val bw = b.width * scale
+                        val bd = b.depth * scale
+                        drawRect(color = Color(0xFF283755), topLeft = Offset(bx - bw * 0.5f, bz - bd * 0.5f), size = Size(bw, bd))
+                    }
+                    world.props.forEach { p ->
+                        val rx = cx + (p.x - px) * scale
+                        val rz = cy + (p.z - pz) * scale
+                        val col = when (p.kind) {
+                            PropKind.ASTROLABE_OBELISK -> AmberAccent
+                            PropKind.LANTERN_POST -> Color(0xFFFFE082)
+                            PropKind.HINGED_DOOR -> CyanAccent
+                            PropKind.SITTABLE_CHAIR -> VioletAccent
+                        }
+                        drawCircle(color = col, radius = 4.dp.toPx(), center = Offset(rx, rz))
+                    }
+                    world.characters.forEach { ch ->
+                        val rx = cx + (ch.x - px) * scale
+                        val rz = cy + (ch.z - pz) * scale
+                        drawCircle(color = if (ch.isPlayer) MintAccent else ErrorCoral, radius = if (ch.isPlayer) 6.dp.toPx() else 4.5.dp.toPx(), center = Offset(rx, rz))
+                    }
+                    return@Canvas
+                }
+
+                // True 3D perspective projection centered on player!
+                val px = world.player.x
+                val pz = world.player.z
+                val cosYaw = cos(cameraYawRad)
+                val sinYaw = sin(cameraYawRad)
+                val cosPitch = cos(cameraPitchRad)
+                val sinPitch = sin(cameraPitchRad)
+                val camDist = 14f
+                val camHeight = 3.2f
+                val fov = w * 0.85f
+
+                fun project(wx: Float, wy: Float, wz: Float): Offset? {
+                    val dx = wx - px
+                    val dy = wy - camHeight
+                    val dz = wz - pz
+                    val rx = dx * cosYaw - dz * sinYaw
+                    val rz = dx * sinYaw + dz * cosYaw
+                    val py = dy * cosPitch - rz * sinPitch
+                    val pzRot = dy * sinPitch + rz * cosPitch + camDist
+                    if (pzRot <= 0.6f) return null
+                    val sx = w * 0.5f + (rx / pzRot) * fov
+                    val sy = h * 0.56f - (py / pzRot) * fov
+                    return Offset(sx, sy)
+                }
+
+                // Horizon & Perspective Ground Grid
+                val horizonY = h * (0.34f + cameraPitchRad * 0.22f)
+                drawRect(
+                    color = Color(0xFF0E172A),
+                    topLeft = Offset.Zero,
+                    size = Size(w, horizonY.coerceIn(0f, h)),
+                )
+                for (gx in -16..16 step 4) {
+                    val p0 = project(px + gx, 0f, pz - 16f)
+                    val p1 = project(px + gx, 0f, pz + 16f)
+                    if (p0 != null && p1 != null) {
+                        drawLine(Color(0xFF1A2842), p0, p1, strokeWidth = 1.dp.toPx())
+                    }
+                    val q0 = project(px - 16f, 0f, pz + gx)
+                    val q1 = project(px + 16f, 0f, pz + gx)
+                    if (q0 != null && q1 != null) {
+                        drawLine(Color(0xFF1A2842), q0, q1, strokeWidth = 1.dp.toPx())
+                    }
+                }
+
+                // Draw 3D Wireframe + Gable Buildings
+                world.buildings.forEach { b ->
+                    val hw = b.width * 0.5f
+                    val hd = b.depth * 0.5f
+                    val bh = 2.8f
+                    val roofTop = 4.1f
+                    val c = listOf(
+                        project(b.x - hw, 0f, b.z - hd),
+                        project(b.x + hw, 0f, b.z - hd),
+                        project(b.x + hw, 0f, b.z + hd),
+                        project(b.x - hw, 0f, b.z + hd),
+                        project(b.x - hw, bh, b.z - hd),
+                        project(b.x + hw, bh, b.z - hd),
+                        project(b.x + hw, bh, b.z + hd),
+                        project(b.x - hw, bh, b.z + hd),
+                    )
+                    val ridge0 = project(b.x, roofTop, b.z - hd)
+                    val ridge1 = project(b.x, roofTop, b.z + hd)
+                    val wallCol = CyanAccent.copy(alpha = 0.55f)
+                    for (i in 0..3) {
+                        val ni = (i + 1) % 4
+                        val b0 = c[i]; val b1 = c[ni]; val t0 = c[i + 4]; val t1 = c[ni + 4]
+                        if (b0 != null && b1 != null) drawLine(wallCol, b0, b1, strokeWidth = 1.4.dp.toPx())
+                        if (t0 != null && t1 != null) drawLine(AmberAccent.copy(alpha = 0.65f), t0, t1, strokeWidth = 1.5.dp.toPx())
+                        if (b0 != null && t0 != null) drawLine(wallCol, b0, t0, strokeWidth = 1.3.dp.toPx())
+                    }
+                    if (ridge0 != null && ridge1 != null) {
+                        drawLine(AmberAccent, ridge0, ridge1, strokeWidth = 1.8.dp.toPx())
+                        c[4]?.let { drawLine(AmberAccent.copy(alpha = 0.6f), it, ridge0, strokeWidth = 1.2.dp.toPx()) }
+                        c[5]?.let { drawLine(AmberAccent.copy(alpha = 0.6f), it, ridge0, strokeWidth = 1.2.dp.toPx()) }
+                        c[6]?.let { drawLine(AmberAccent.copy(alpha = 0.6f), it, ridge1, strokeWidth = 1.2.dp.toPx()) }
+                        c[7]?.let { drawLine(AmberAccent.copy(alpha = 0.6f), it, ridge1, strokeWidth = 1.2.dp.toPx()) }
+                    }
+                }
+
+                // Draw 3D Trees
+                world.trees.forEach { t ->
+                    val base = project(t.x, t.y, t.z)
+                    val top = project(t.x, t.y + 2.3f * t.scale, t.z)
+                    if (base != null && top != null) {
+                        drawLine(Color(0xFF8C6B4F), base, top, strokeWidth = 2.dp.toPx())
+                        drawCircle(MintAccent.copy(alpha = 0.45f), radius = (11f * t.scale).dp.toPx(), center = top)
+                    }
+                }
+
+                // Draw 3D Interactive Props (Obelisks, Doors, Lanterns, Chairs)
+                world.props.forEach { p ->
+                    val base = project(p.x, p.y, p.z)
+                    val heightProp = when (p.kind) {
+                        PropKind.ASTROLABE_OBELISK -> 3.0f
+                        PropKind.LANTERN_POST -> 2.1f
+                        PropKind.HINGED_DOOR -> 2.0f
+                        PropKind.SITTABLE_CHAIR -> 0.85f
+                    }
+                    val tip = project(p.x, p.y + heightProp, p.z)
+                    val col = when (p.kind) {
+                        PropKind.ASTROLABE_OBELISK -> AmberAccent
+                        PropKind.LANTERN_POST -> Color(0xFFFFE082)
+                        PropKind.HINGED_DOOR -> CyanAccent
+                        PropKind.SITTABLE_CHAIR -> VioletAccent
+                    }
+                    if (base != null && tip != null) {
+                        drawLine(col, base, tip, strokeWidth = 2.2.dp.toPx())
+                        drawCircle(col, radius = 4.5.dp.toPx(), center = tip)
+                    }
+                }
+
+                // Draw Articulated 3D Characters (pelvis -> torso -> head + arms/legs from pose!)
+                world.characters.forEach { ch ->
+                    val col = if (ch.isPlayer) MintAccent else ErrorCoral
+                    val feet = project(ch.x, ch.y, ch.z)
+                    val hip = project(ch.x, ch.y + 0.9f, ch.z)
+                    val chest = project(ch.x, ch.y + 1.48f, ch.z)
+                    val head = project(ch.x, ch.y + 1.82f, ch.z)
+                    val lFoot = project(ch.x - 0.18f, ch.y, ch.z + sin(world.simTimeSec * 4f) * 0.15f)
+                    val rFoot = project(ch.x + 0.18f, ch.y, ch.z - sin(world.simTimeSec * 4f) * 0.15f)
+                    val lHand = project(ch.x - 0.34f, ch.y + 1.15f, ch.z)
+                    val rHand = project(ch.x + 0.34f, ch.y + 1.15f, ch.z)
+                    if (hip != null && chest != null) drawLine(col, hip, chest, strokeWidth = 2.4.dp.toPx())
+                    if (hip != null && lFoot != null) drawLine(col, hip, lFoot, strokeWidth = 1.8.dp.toPx())
+                    if (hip != null && rFoot != null) drawLine(col, hip, rFoot, strokeWidth = 1.8.dp.toPx())
+                    if (chest != null && lHand != null) drawLine(col, chest, lHand, strokeWidth = 1.8.dp.toPx())
+                    if (chest != null && rHand != null) drawLine(col, chest, rHand, strokeWidth = 1.8.dp.toPx())
+                    if (head != null) drawCircle(col, radius = 5.5.dp.toPx(), center = head)
+                    if (feet != null) drawCircle(col.copy(alpha = 0.25f), radius = 10.dp.toPx(), center = feet)
+                }
             }
-            world.characters.forEach { ch ->
-                val rx = cx + (ch.x - px) * scale
-                val rz = cy + (ch.z - pz) * scale
-                drawCircle(color = if (ch.isPlayer) MintAccent else ErrorCoral, radius = if (ch.isPlayer) 6.dp.toPx() else 4.5.dp.toPx(), center = Offset(rx, rz))
+            Surface(
+                color = Color(0xBB070B14),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            ) {
+                Text(
+                    text = if (showTopDownOverlay) "2D Chunks (${world.generatedChunks.size})" else "3D World Viewport · Drag to orbit",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CyanAccent,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
             }
         }
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { onStepWorld(0f, -1f) }, modifier = Modifier.weight(1f).testTag("world_step_n")) { Text("N") }
             OutlinedButton(onClick = { onStepWorld(0f, 1f) }, modifier = Modifier.weight(1f).testTag("world_step_s")) { Text("S") }
@@ -539,10 +722,147 @@ fun KleinWorldPanel(
             OutlinedButton(onClick = { onStepWorld(1f, 0f) }, modifier = Modifier.weight(1f).testTag("world_step_e")) { Text("E") }
         }
         Text(
-            text = "Chunks: ${world.generatedChunks.size} · Props: ${world.props.size} · Pose: ${state.selectedPoseTag}",
+            text = "CONTAINS(space): ${world.buildings.size} buildings, ${world.props.size} props, ${world.generatedChunks.size} chunks · Pose=${state.selectedPoseTag}",
             style = MaterialTheme.typography.labelSmall,
             color = MintAccent,
         )
+        state.chapters.firstOrNull()?.let { ch ->
+            Surface(color = Color(0xFF0C1523), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Ch ${ch.chapterNumber}: ${ch.title}", style = MaterialTheme.typography.titleSmall, color = AmberAccent)
+                    Text(ch.prose, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SlideDeckPanel(
+    deckState: SwarmDeckState,
+    onPrevSlide: () -> Unit,
+    onNextSlide: () -> Unit,
+    onSelectSlide: (Int) -> Unit,
+    onCaptureSlide: () -> Unit,
+) {
+    val slide = deckState.currentSlide
+    val accent = slide?.let { Color(it.accentHex) } ?: CyanAccent
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = deckState.classificationNote,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        // Widescreen 16:9 PowerPoint-style expressive slide canvas
+        Surface(
+            color = Color(0xFF090F1E),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("powerpoint_slide_canvas"),
+        ) {
+            if (slide != null) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            color = accent.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(6.dp),
+                        ) {
+                            Text(
+                                text = "SLIDE ${slide.index + 1} / ${deckState.slides.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                        Text(
+                            text = slide.addressBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MintAccent,
+                        )
+                    }
+                    Text(
+                        text = slide.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = accent,
+                    )
+                    Text(
+                        text = slide.subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VioletAccent,
+                    )
+                    HorizontalDivider(color = accent.copy(alpha = 0.3f))
+                    slide.bullets.forEach { bullet ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("•", style = MaterialTheme.typography.bodyMedium, color = accent)
+                            Text(
+                                text = bullet,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Real FOLLOWS(handles-click) navigation buttons governing the passive slides
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                onClick = onPrevSlide,
+                modifier = Modifier.weight(1f).testTag("deck_prev_button"),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Prev")
+            }
+            Button(
+                onClick = onNextSlide,
+                modifier = Modifier.weight(1f).testTag("deck_next_button"),
+            ) {
+                Text("Next")
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+            OutlinedButton(
+                onClick = onCaptureSlide,
+                modifier = Modifier.testTag("deck_capture_slide_button"),
+            ) {
+                Icon(Icons.Default.AddBox, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("+ Slide")
+            }
+        }
+
+        // Slide index chips
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            deckState.slides.forEach { s ->
+                FilterChip(
+                    selected = s.index == deckState.currentSlideIndex,
+                    onClick = { onSelectSlide(s.index) },
+                    label = { Text("${s.index + 1}. ${s.title.take(14)}", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("deck_slide_chip_${s.index}"),
+                )
+            }
+        }
     }
 }
 

@@ -25,7 +25,9 @@ import com.example.core.semantic.NovelCharacterBrief
 import com.example.core.semantic.SemanticInferenceResult
 import com.example.core.swarm.AddressRecipe
 import com.example.core.swarm.AddressRecipeEngine
+import com.example.core.swarm.ButtonOntologyLesson
 import com.example.core.swarm.DynamicSwarmEngine
+import com.example.core.swarm.FormOntologyEngine
 import com.example.core.swarm.HexCodecEngine
 import com.example.core.swarm.HexTernary
 import com.example.core.swarm.HexaMorphEngine
@@ -41,6 +43,8 @@ import com.example.core.swarm.OrganismPurpose
 import com.example.core.swarm.OrganismSnapshot
 import com.example.core.swarm.SenseChannel
 import com.example.core.swarm.SensorAndAudioBridge
+import com.example.core.swarm.SwarmDeckState
+import com.example.core.swarm.SwarmSlide
 import com.example.core.swarm.SwarmUnit
 import com.example.core.swarm.TemporalGate
 import com.example.core.world.HumanoidPose
@@ -138,6 +142,7 @@ data class OrganismUiState(
     val lastPieceOutput: String = "",
     val storageStatus: String = "Loading local Room journal…",
     val sceneTone: Float = 0f,
+    val buttonLesson: ButtonOntologyLesson? = null,
 )
 
 data class RecipeEntryUi(
@@ -213,6 +218,18 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
     )
     val morphPageState: StateFlow<MorphPageState> = _morphPageState.asStateFlow()
 
+    private val customCapturedSlides = mutableListOf<SwarmSlide>()
+    private val _deckState = MutableStateFlow(
+        FormOntologyEngine.compileDeck(
+            snap = _organismState.value.snapshot,
+            worldState = _codexState.value.worldState,
+            activeRecipe = _vaultState.value.activeBuild?.recipe,
+            chapters = _codexState.value.chapters,
+            customCapturedSlides = emptyList(),
+        )
+    )
+    val deckState: StateFlow<SwarmDeckState> = _deckState.asStateFlow()
+
     val evaluationHistory = repository.evaluations
 
     init {
@@ -221,7 +238,22 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
         startLoops()
     }
 
-    private fun recomputeMorphPage() {
+    private fun refreshDeck() {
+        val currentIdx = _deckState.value.currentSlideIndex
+        val compiled = FormOntologyEngine.compileDeck(
+            snap = _organismState.value.snapshot,
+            worldState = _codexState.value.worldState,
+            activeRecipe = _vaultState.value.activeBuild?.recipe,
+            chapters = _codexState.value.chapters,
+            customCapturedSlides = customCapturedSlides.toList(),
+        )
+        _deckState.value = compiled.copy(
+            currentSlideIndex = currentIdx.coerceIn(0, (compiled.slides.size - 1).coerceAtLeast(0))
+        )
+    }
+
+    private fun recomputeMorphPage(allowLayoutShift: Boolean = true) {
+        refreshDeck()
         val prev = _morphPageState.value
         _morphPageState.value = MorphPageEngine.evaluatePage(
             snap = _organismState.value.snapshot,
@@ -235,6 +267,7 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
             autoMorphEnabled = autoMorphEnabled,
             previousNodes = prev.nodes,
             previousLog = prev.decisionLog,
+            allowLayoutShift = allowLayoutShift,
         )
     }
 
@@ -254,27 +287,32 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
                             organism.dispatch(OrganismEvent.ClearSense(ch.id), record = false)
                         }
                     }
+                    if (organism.body.pieces.isEmpty()) {
+                        organism.teachButtons()
+                    }
                     _organismState.update {
                         buildOrganismUiState(
                             status = "Restored ${saved.eventCount} journal events from Room",
                             prev = it,
                         ).copy(storageStatus = "Room SQLite · ${saved.eventCount} events persisted")
                     }
-                    recomputeMorphPage()
+                    recomputeMorphPage(allowLayoutShift = true)
                 }.onFailure {
+                    organism.teachButtons()
                     _organismState.update {
                         it.copy(storageStatus = "Room ready · fresh session")
                     }
-                    recomputeMorphPage()
+                    recomputeMorphPage(allowLayoutShift = true)
                 }
             } else {
-                // Run a couple initial ticks so the swarm immediately exhibits living self-organization
+                // Run initial ticks & teach initial interactive button links so buttons are live immediately
                 repeat(4) { organism.dispatch(OrganismEvent.Step, record = true) }
+                organism.teachButtons()
                 _organismState.update {
-                    buildOrganismUiState("Swarm alive · purpose: ${organism.purpose.title}", it)
+                    buildOrganismUiState("Swarm alive · buttons taught & wired (${organism.body.pieces.size} active)", it)
                         .copy(storageStatus = "Room SQLite · ready")
                 }
-                recomputeMorphPage()
+                recomputeMorphPage(allowLayoutShift = true)
                 schedulePersist()
             }
         }
@@ -286,7 +324,10 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
                 delay(650L)
                 val current = _organismState.value
                 if (current.running) {
-                    dispatchOrganism(OrganismEvent.Step, persist = true)
+                    // Heartbeat tick updates values without moving/collapsing cards underneath the user's finger
+                    val msg = organism.dispatch(OrganismEvent.Step, record = true)
+                    _organismState.update { prev -> buildOrganismUiState(msg, prev) }
+                    recomputeMorphPage(allowLayoutShift = false)
                     val snap = _organismState.value.snapshot
                     if (current.autoManifestOnPressure && snap.pressure >= 0.99) {
                         manifestDeterministicState()
@@ -311,6 +352,11 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
             u.bonds.filter { it.a == u.id }.map { it.a to it.b }
         }
         val tissueMap = organism.cells.mapValues { it.value.tissue }
+        val lesson = FormOntologyEngine.buildLesson(
+            pieces = snap.surfacePieces,
+            automata = _morphState.valueOrNull()?.automata.orEmpty(),
+            availablePrimitives = organism.body.basePrimitives.keys + organism.body.localPrimitives.keys,
+        )
         hardwareBridge.updateHumParams(snap.dimActivation["Being"] ?: 0.3f, snap.bins)
         return OrganismUiState(
             snapshot = snap,
@@ -328,16 +374,21 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
             lastPieceOutput = prev?.lastPieceOutput ?: "",
             storageStatus = prev?.storageStatus ?: "Room SQLite",
             sceneTone = organism.body.sceneTone.toFloat(),
+            buttonLesson = lesson,
         )
     }
 
     private fun MutableStateFlow<OrganismUiState>.valueOrNull(): OrganismUiState? =
         runCatching { value }.getOrNull()
 
+    private fun MutableStateFlow<MorphLabState>.valueOrNull(): MorphLabState? =
+        runCatching { value }.getOrNull()
+
     fun dispatchOrganism(event: OrganismEvent, persist: Boolean = true) {
         val msg = organism.dispatch(event, record = true)
         _organismState.update { prev -> buildOrganismUiState(msg, prev) }
-        if (event is OrganismEvent.Feed || event is OrganismEvent.Utter || event is OrganismEvent.SetPurpose) {
+        val shouldShift = event is OrganismEvent.Feed || event is OrganismEvent.Utter || event is OrganismEvent.SetPurpose
+        if (shouldShift) {
             _vaultState.update { it.copy(lowSpaceModeActive = false) }
         }
         if (event is OrganismEvent.Utter && _organismState.value.speechOn) {
@@ -348,7 +399,7 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
                 evolutionPitch = snap.dimActivation["Evolution"] ?: 0.4f,
             )
         }
-        recomputeMorphPage()
+        recomputeMorphPage(allowLayoutShift = shouldShift)
         if (persist) schedulePersist()
     }
 
@@ -447,6 +498,18 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
         _organismState.update { prev ->
             buildOrganismUiState(result, prev).copy(lastPieceOutput = result)
         }
+        recomputeMorphPage(allowLayoutShift = false)
+        schedulePersist()
+    }
+
+    fun teachSwarmButtons() {
+        val wiredPieces = organism.teachButtons()
+        _morphState.update { HexaMorphEngine.teachControlButton(it) }
+        val lessonSummary = "Taught Swarm Button Ontology ($wiredPieces wired pieces + ${ _morphState.value.automata.size } automata · FOLLOWS:handles-click)"
+        _organismState.update { prev ->
+            buildOrganismUiState(lessonSummary, prev).copy(lastPieceOutput = lessonSummary)
+        }
+        recomputeMorphPage(allowLayoutShift = true)
         schedulePersist()
     }
 
@@ -458,7 +521,7 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
                 prev,
             )
         }
-        recomputeMorphPage()
+        recomputeMorphPage(allowLayoutShift = true)
         schedulePersist()
     }
 
@@ -466,6 +529,7 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             organism = OrganismEngine()
             repeat(3) { organism.dispatch(OrganismEvent.Step, record = true) }
+            organism.teachButtons()
             withContext(Dispatchers.IO) { repository.clearJournals() }
             expandedNodeIds.clear()
             collapsedNodeIds.clear()
@@ -474,7 +538,7 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
                 buildOrganismUiState("Fresh organism initialized", prev)
                     .copy(lastPieceOutput = "", storageStatus = "Room SQLite · cleared & reset")
             }
-            recomputeMorphPage()
+            recomputeMorphPage(allowLayoutShift = true)
             schedulePersist()
         }
     }
@@ -506,16 +570,37 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
 
     // ---- Morph Lab actions
     fun tapMorphCanvas(nx: Float, ny: Float) {
-        _morphState.update { HexaMorphEngine.handleTap(it, nx, ny) }
-        recomputeMorphPage()
+        val nextMorph = HexaMorphEngine.handleTap(_morphState.value, nx, ny)
+        _morphState.value = nextMorph
+        val intensity = (0.35 + (nx + ny) * 0.3).coerceIn(0.1, 1.0)
+        organism.dispatch(OrganismEvent.Sense(SenseChannel.MOTION.id, intensity, "morph"), record = false)
+        _organismState.update { prev ->
+            buildOrganismUiState(nextMorph.lastEvent, prev).copy(lastPieceOutput = nextMorph.lastEvent)
+        }
+        recomputeMorphPage(allowLayoutShift = false)
     }
 
     fun stepMorphAutomaton(id: String) {
-        _morphState.update { HexaMorphEngine.stepAutomaton(it, id) }
+        val nextMorph = HexaMorphEngine.stepAutomaton(_morphState.value, id)
+        _morphState.value = nextMorph
+        val hit = nextMorph.automata.find { it.id == id }
+        val delta = if (hit != null && hit.state % 2 == 1) 0.25 else -0.1
+        organism.dispatch(OrganismEvent.Feedback(delta), record = false)
+        organism.dispatch(OrganismEvent.Step, record = false)
+        _organismState.update { prev ->
+            buildOrganismUiState(nextMorph.lastEvent, prev).copy(lastPieceOutput = nextMorph.lastEvent)
+        }
+        recomputeMorphPage(allowLayoutShift = false)
     }
 
     fun stepAllMorphAutomata() {
-        _morphState.update { HexaMorphEngine.stepAllAutomata(it) }
+        val nextMorph = HexaMorphEngine.stepAllAutomata(_morphState.value)
+        _morphState.value = nextMorph
+        organism.dispatch(OrganismEvent.Step, record = false)
+        _organismState.update { prev ->
+            buildOrganismUiState(nextMorph.lastEvent, prev).copy(lastPieceOutput = nextMorph.lastEvent)
+        }
+        recomputeMorphPage(allowLayoutShift = false)
     }
 
     fun seedMorphCluster() {
@@ -532,6 +617,7 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
         _morphState.update {
             MorphLabState(lastEvent = "Cleared canvas · Tap to seed primitive units")
         }
+        recomputeMorphPage(allowLayoutShift = false)
     }
 
     // ---- HexCodec, Ternary & Temporal actions
@@ -837,6 +923,58 @@ class SynthiaViewModel(application: Application) : AndroidViewModel(application)
                 lastRuleMessage = "Streamed ${w.generatedChunks.size} chunks · player=(${"%.1f".format(w.player.x)}, ${"%.1f".format(w.player.z)})",
             )
         }
+        refreshDeck()
+    }
+
+    fun prevSlide() {
+        _deckState.update { cur ->
+            val maxIdx = (cur.slides.size - 1).coerceAtLeast(0)
+            val next = if (cur.currentSlideIndex <= 0) maxIdx else cur.currentSlideIndex - 1
+            cur.copy(currentSlideIndex = next)
+        }
+    }
+
+    fun nextSlide() {
+        _deckState.update { cur ->
+            val maxIdx = (cur.slides.size - 1).coerceAtLeast(0)
+            val next = if (cur.currentSlideIndex >= maxIdx) 0 else cur.currentSlideIndex + 1
+            cur.copy(currentSlideIndex = next)
+        }
+    }
+
+    fun selectSlide(index: Int) {
+        _deckState.update { cur ->
+            cur.copy(currentSlideIndex = index.coerceIn(0, (cur.slides.size - 1).coerceAtLeast(0)))
+        }
+    }
+
+    fun captureCurrentSlide() {
+        val snap = _organismState.value.snapshot
+        val world = _codexState.value.worldState
+        customCapturedSlides += SwarmSlide(
+            index = 0,
+            title = "Snapshot T${snap.tick}: ${snap.purpose.title}",
+            subtitle = "Captured from live Swarm · Feeling ${snap.feeling.name}",
+            bullets = listOf(
+                "${snap.unitCount} units · ${snap.bondCount} bonds · ${snap.surfacePieces.size} morphed UI pieces",
+                "World Pos: (${"%.1f".format(world.player.x)}, ${"%.1f".format(world.player.z)}) · Chunks=${world.generatedChunks.size}",
+                "Latest signal: ${_organismState.value.lastPieceOutput.ifBlank { snap.purposeStatus }}",
+            ),
+            addressBadge = "T${snap.tick}_SNAP",
+            accentHex = 0xFFE59AFCL,
+        )
+        refreshDeck()
+        _deckState.update { it.copy(currentSlideIndex = (it.slides.size - 1).coerceAtLeast(0)) }
+    }
+
+    fun morphIntoTargetForm(target: InterfaceRecipeId) {
+        suppressedRecipes.remove(target)
+        pinnedRecipes.add(target)
+        val targetNodeId = "iface_${target.name}"
+        collapsedNodeIds.remove(targetNodeId)
+        expandedNodeIds.add(targetNodeId)
+        _vaultState.update { it.copy(lowSpaceModeActive = false) }
+        recomputeMorphPage(allowLayoutShift = true)
     }
 
     // ---- Zero-Backend File Ingestion, Ontological Addressing & Low-Space Vault ----

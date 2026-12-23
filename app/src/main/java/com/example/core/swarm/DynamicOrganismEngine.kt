@@ -689,23 +689,110 @@ class DynamicSwarmEngine(private val seed: Long = 23L) {
                 pieces[key] = piece
             }
         }
-        val toRemove = pieces.keys.filter { it !in liveKeys }
+        val toRemove = pieces.keys.filter { !it.startsWith("rcp_") && !it.startsWith("btn_") && it !in liveKeys }
         toRemove.forEach { pieces.remove(it) }
     }
 
     fun pressPiece(key: String): String {
         val piece = pieces[key] ?: return "Piece no longer active"
-        val tool = piece.toolName ?: return "No bound primitive"
-        val input = material ?: primitive(tool)?.probes?.firstOrNull()?.first ?: SwarmVal.Text("pulse")
-        val out = runCatching { callPrimitive(tool, input) }.getOrNull()
+        val resolvedTool = piece.toolName?.takeIf { primitive(it) != null }
+            ?: grownTools.firstOrNull()
+            ?: basePrimitives.keys.firstOrNull()
+            ?: return "No primitive available to wire"
+        val input = material ?: primitive(resolvedTool)?.probes?.firstOrNull()?.first ?: SwarmVal.Text("pulse")
+        val out = runCatching { callPrimitive(resolvedTool, input) }.getOrNull()
         return if (out != null) {
-            pieces[key] = piece.copy(value = out, kind = kindOf(out, primitive(tool)?.source?.startsWith("grown") == true))
-            morphLog += "t=$t EXEC $tool -> ${out.summary(28)}"
+            val isGrown = primitive(resolvedTool)?.source?.startsWith("grown") == true
+            val promotedKind = if (piece.kind == PieceKind.BUTTON || isGrown) PieceKind.BUTTON else kindOf(out, true)
+            pieces[key] = piece.copy(
+                kind = promotedKind,
+                toolName = resolvedTool,
+                value = out,
+                purposeMatch = "FOLLOWS:handles-click -> $resolvedTool",
+            )
+            // Pressing a morphed button genuinely steps its member units & boosts resonance
+            piece.members.forEach { id ->
+                units.find { it.id == id }?.let { u ->
+                    u.out = out
+                    u.k++
+                }
+            }
+            setSceneTone((sceneTone + 0.25).coerceIn(-1.0, 1.0))
+            morphLog += "t=$t BUTTON PRESS $resolvedTool -> ${out.summary(28)}"
             if (morphLog.size > 30) morphLog.removeAt(0)
-            "$tool executed: ${out.summary()}"
+            "Button [$resolvedTool] fired (FOLLOWS:handles-click): ${out.summary()}"
         } else {
-            "$tool could not process ${input.shapeTag()}"
+            // Re-probe with the tool's own verified probe input so the button teaches itself a valid type link
+            val fallbackIn = primitive(resolvedTool)?.probes?.firstOrNull()?.first
+            val fallbackOut = fallbackIn?.let { runCatching { callPrimitive(resolvedTool, it) }.getOrNull() }
+            if (fallbackOut != null) {
+                pieces[key] = piece.copy(kind = PieceKind.BUTTON, toolName = resolvedTool, value = fallbackOut)
+                "Button [$resolvedTool] self-aligned & fired: ${fallbackOut.summary()}"
+            } else {
+                "$resolvedTool could not process ${input.shapeTag()}"
+            }
         }
+    }
+
+    /**
+     * Shows the Swarm how to be a button by wiring candidate primitive pairs into live
+     * PieceKind.BUTTON elements satisfying FOLLOWS(handles-click) -> EXPRESSES -> CONTAINS.
+     */
+    fun teachButtons(): Int {
+        var createdOrFixed = 0
+        val existingKeys = pieces.keys.toList()
+        existingKeys.forEach { key ->
+            val p = pieces[key] ?: return@forEach
+            val tool = p.toolName?.takeIf { primitive(it) != null } ?: grownTools.firstOrNull() ?: basePrimitives.keys.first()
+            val probeIn = material ?: primitive(tool)?.probes?.firstOrNull()?.first ?: SwarmVal.Text("button pulse")
+            val out = runCatching { callPrimitive(tool, probeIn) }.getOrNull()
+            pieces[key] = p.copy(
+                kind = PieceKind.BUTTON,
+                toolName = tool,
+                value = out ?: p.value ?: SwarmVal.Text("ready:$tool"),
+                purposeMatch = "FOLLOWS:handles-click -> $tool",
+            )
+            createdOrFixed++
+        }
+
+        // Ensure at least two bonded Swarm Button clusters exist even before long passive runs
+        val candidates = listOf("Tokenizer" to "Retrograde", "HarmonicFold" to "PitchMap")
+        candidates.forEachIndexed { idx, (aKind, bKind) ->
+            val a = units.find { it.kind == aKind }
+            val b = units.find { it.kind == bKind }
+            if (a != null && b != null) {
+                val bondKey = "$aKind>$bKind"
+                if (bondKey !in bondsByKind) {
+                    val edge = SwarmBond(a.id, b.id)
+                    bondsByKind += bondKey
+                    a.bonds += edge
+                    b.bonds += edge
+                }
+                growTool(aKind, bKind)
+                val compName = if (primitive(bondKey) != null) bondKey else aKind
+                val probeIn = primitive(compName)?.probes?.firstOrNull()?.first
+                    ?: primitive(aKind)?.probes?.firstOrNull()?.first
+                    ?: SwarmVal.Text("button trigger")
+                val out = runCatching { callPrimitive(compName, probeIn) }.getOrNull() ?: SwarmVal.Text("wired:$compName")
+                val btnKey = "btn_taught_$idx"
+                pieces[btnKey] = SurfacePiece(
+                    key = btnKey,
+                    kind = PieceKind.BUTTON,
+                    toolName = compName,
+                    value = out,
+                    dimension = a.address.dimension,
+                    address = a.address,
+                    members = listOf(a.id, b.id),
+                    colorHex = if (idx == 0) 0xFF78DCF4 else 0xFF7CF2B8,
+                    cornerRadiusDp = 14,
+                    purposeMatch = "FOLLOWS:handles-click -> $compName",
+                )
+                createdOrFixed++
+            }
+        }
+        morphLog += "t=$t TAUGHT $createdOrFixed button links (FOLLOWS:handles-click)"
+        if (morphLog.size > 30) morphLog.removeAt(0)
+        return createdOrFixed
     }
 
     /**
@@ -1038,16 +1125,26 @@ class OrganismEngine {
             }
 
             is OrganismEvent.Feedback -> {
-                val f = activeFood ?: return "Feed first to evaluate resonance"
-                val m = memory[f] ?: return "Wait for a tick on this meal first"
-                m.weight = (m.weight + event.delta).coerceIn(0.15, 3.0)
-                m.humanFeedback++
-                lastStep?.executions?.filter { it.requested }?.forEach { e ->
-                    cells[e.id]?.let { c ->
-                        c.affinity[f.id] = ((c.affinity[f.id] ?: 1.0) + event.delta).coerceIn(0.25, 2.0)
+                val f = activeFood
+                if (f != null) {
+                    val m = memory.getOrPut(f) { FoodMemory() }
+                    m.weight = (m.weight + event.delta).coerceIn(0.15, 3.0)
+                    m.humanFeedback++
+                    lastStep?.executions?.filter { it.requested }?.forEach { e ->
+                        cells[e.id]?.let { c ->
+                            c.affinity[f.id] = ((c.affinity[f.id] ?: 1.0) + event.delta).coerceIn(0.25, 2.0)
+                        }
                     }
+                    body.setSceneTone((body.sceneTone + event.delta).coerceIn(-1.0, 1.0))
+                    "Updated ${f.label} preference -> ${"%.2f".format(m.weight)}"
+                } else {
+                    body.setSceneTone((body.sceneTone + event.delta * 1.4).coerceIn(-1.0, 1.0))
+                    cells.values.take(6).forEach { c ->
+                        c.reserve = (c.reserve + (if (event.delta > 0) 0.12 else 0.0)).coerceAtMost(2.0)
+                    }
+                    val toneDir = if (event.delta >= 0) "+Resonance" else "-Dissonance"
+                    "$toneDir applied to Swarm sceneTone (${"%.2f".format(body.sceneTone)})"
                 }
-                "Updated ${f.label} preference -> ${"%.2f".format(m.weight)}"
             }
 
             is OrganismEvent.SetPurpose -> {
@@ -1071,7 +1168,19 @@ class OrganismEngine {
         return msg
     }
 
-    fun pressSurfacePiece(key: String): String = body.pressPiece(key)
+    fun pressSurfacePiece(key: String): String {
+        val result = body.pressPiece(key)
+        pressure = (pressure + 0.08).coerceIn(0.0, 1.0)
+        // Step lightly so member cell caches & surface states reflect the press
+        dispatch(OrganismEvent.Step, record = false)
+        return result
+    }
+
+    fun teachButtons(): Int {
+        val count = body.teachButtons()
+        syncCells()
+        return count
+    }
 
     fun materializeFromRecipe(recipe: AddressRecipe): Int {
         purpose = OrganismPurpose.GROW_AND_MORPH

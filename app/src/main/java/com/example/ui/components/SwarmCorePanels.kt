@@ -444,12 +444,54 @@ private fun MetricChip(label: String, value: String, modifier: Modifier = Modifi
 fun SurfacePiecesPanel(
     state: OrganismUiState,
     onPressPiece: (String) -> Unit,
+    onTeachButtons: () -> Unit,
 ) {
     val snap = state.snapshot
+    val lesson = state.buttonLesson
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            color = Color(0xFF0A1424),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Button Profile: FOLLOWS(handles-click) -> EXPRESSES -> CONTAINS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CyanAccent,
+                        )
+                        if (lesson != null) {
+                            Text(
+                                text = "${lesson.liveCount} live wired · ${lesson.deadCount} dead/gap",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (lesson.deadCount == 0 && lesson.liveCount > 0) MintAccent else AmberAccent,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onTeachButtons,
+                        modifier = Modifier.testTag("teach_buttons_button"),
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Teach Buttons", maxLines = 1)
+                    }
+                }
+            }
+        }
         if (snap.surfacePieces.isEmpty()) {
             Text(
-                text = "Units are meeting across Tzolk'in ticks to earn bonds. Feed nutrient packets or trigger Step to accelerate morphing.",
+                text = "Tap 'Teach Buttons' above or feed/step the Swarm to bond units into clickable BUTTON pieces.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -467,13 +509,13 @@ fun SurfacePiecesPanel(
             Surface(
                 color = Color(0xFF0C1523),
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
+                border = BorderStroke(1.dp, MintAccent.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = "Executed: ${state.lastPieceOutput}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = CyanAccent,
+                    color = MintAccent,
                     modifier = Modifier.padding(10.dp),
                 )
             }
@@ -580,10 +622,8 @@ fun NutrientMetabolismPanel(
                 Spacer(Modifier.width(4.dp))
                 Text("Rest", maxLines = 1)
             }
-            val canEvaluateMeal = snap.activeFood != null && snap.foodMemory.containsKey(snap.activeFood)
             OutlinedButton(
                 onClick = { onFeedback(0.25) },
-                enabled = canEvaluateMeal,
                 modifier = Modifier.weight(1f).testTag("resonate_button"),
             ) {
                 Icon(Icons.Default.ThumbUp, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -592,7 +632,6 @@ fun NutrientMetabolismPanel(
             }
             OutlinedButton(
                 onClick = { onFeedback(-0.35) },
-                enabled = canEvaluateMeal,
                 modifier = Modifier.weight(1f).testTag("dissonance_button"),
             ) {
                 Icon(Icons.Default.ThumbDown, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -661,14 +700,13 @@ fun ThroatDirectivePanel(
             )
             Button(
                 onClick = {
-                    if (wordsInput.isNotBlank()) {
-                        onSpeak(wordsInput, voiceMode)
-                        wordsInput = ""
-                    }
+                    val payload = wordsInput.trim().ifEmpty { snap.purpose.directiveHint }
+                    onSpeak(payload, voiceMode)
+                    wordsInput = ""
                 },
                 modifier = Modifier.testTag("speak_button"),
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Speak", modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Speak directive", modifier = Modifier.size(18.dp))
             }
         }
         Row(
@@ -1003,6 +1041,7 @@ fun MaterializedUserBuildPanel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MorphLabPanel(
     state: MorphLabState,
@@ -1010,6 +1049,7 @@ fun MorphLabPanel(
     onStepAutomaton: (String) -> Unit,
     onStepAll: () -> Unit,
     onSeedCluster: () -> Unit,
+    onTeachButton: () -> Unit,
     onClear: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1079,8 +1119,17 @@ fun MorphLabPanel(
                 )
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onSeedCluster, modifier = Modifier.weight(1f).testTag("morph_seed_button")) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(onClick = onTeachButton, modifier = Modifier.testTag("morph_teach_button")) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Morph Button", maxLines = 1)
+            }
+            OutlinedButton(onClick = onSeedCluster, modifier = Modifier.testTag("morph_seed_button")) {
                 Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Seed", maxLines = 1)
@@ -1088,11 +1137,11 @@ fun MorphLabPanel(
             Button(
                 onClick = onStepAll,
                 enabled = state.automata.isNotEmpty(),
-                modifier = Modifier.weight(1f).testTag("morph_step_all_button"),
+                modifier = Modifier.testTag("morph_step_all_button"),
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Step", maxLines = 1)
+                Text("Step All", maxLines = 1)
             }
             OutlinedButton(onClick = onClear, modifier = Modifier.testTag("morph_clear_button")) {
                 Icon(Icons.Default.ClearAll, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1109,7 +1158,7 @@ fun MorphLabPanel(
             Card(
                 onClick = { onStepAutomaton(auto.id) },
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF0C1523)),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.75f)),
                 modifier = Modifier.fillMaxWidth().testTag("automaton_card_${auto.id}"),
             ) {
                 Row(
@@ -1118,8 +1167,8 @@ fun MorphLabPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${auto.label} · ${auto.kind.label.uppercase()}", style = MaterialTheme.typography.titleSmall, color = accent)
-                        Text("${auto.unitCount} units · ${auto.primitivesSummary}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${auto.label} · ${auto.kind.label.uppercase()} (LIVE WIRED)", style = MaterialTheme.typography.titleSmall, color = accent)
+                        Text("FOLLOWS:handles-click -> [${auto.primitivesSummary}] · ${auto.unitCount} units", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text("STATE ${auto.state}", style = MaterialTheme.typography.titleMedium, color = MintAccent)
                 }

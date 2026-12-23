@@ -88,6 +88,8 @@ fun DevRecoverySheet(
     onToggleHum: () -> Unit,
     onToggleSpeech: () -> Unit,
     onCyclePalette: () -> Unit,
+    onTeachButtons: () -> Unit,
+    onMorphIntoTarget: (InterfaceRecipeId) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var specTitle by rememberSaveable { mutableStateOf("") }
@@ -256,6 +258,35 @@ fun DevRecoverySheet(
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Wake & Reorganize Whole Page")
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onTeachButtons,
+                            modifier = Modifier.testTag("dev_teach_buttons"),
+                        ) {
+                            Text("Teach Button Links")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onMorphIntoTarget(InterfaceRecipeId.WORLD_AUTONOVEL_MAP)
+                                onDismissRequest()
+                            },
+                            modifier = Modifier.testTag("dev_become_3d_world"),
+                        ) {
+                            Text("Become 3D World")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onMorphIntoTarget(InterfaceRecipeId.PRESENTATION_DECK)
+                                onDismissRequest()
+                            },
+                            modifier = Modifier.testTag("dev_become_slide_deck"),
+                        ) {
+                            Text("Become Slide Deck")
+                        }
                     }
                 }
             }

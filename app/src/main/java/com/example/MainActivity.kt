@@ -53,6 +53,7 @@ private fun SynthiaAppShell(viewModel: SynthiaViewModel = viewModel()) {
     val morphState by viewModel.morphState.collectAsStateWithLifecycle()
     val hexState by viewModel.hexState.collectAsStateWithLifecycle()
     val codexState by viewModel.codexState.collectAsStateWithLifecycle()
+    val deckState by viewModel.deckState.collectAsStateWithLifecycle()
     val evalHistory by viewModel.evaluationHistory.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -128,6 +129,7 @@ private fun SynthiaAppShell(viewModel: SynthiaViewModel = viewModel()) {
                 onManifest = viewModel::manifestDeterministicState,
                 onUndo = viewModel::undoLastOrganismAction,
                 onPressPiece = viewModel::pressSurfacePiece,
+                onTeachButtons = viewModel::teachSwarmButtons,
                 onSceneToneChange = { tone ->
                     viewModel.dispatchOrganism(OrganismEvent.SetSceneTone(tone.toDouble()), persist = false)
                 },
@@ -159,6 +161,12 @@ private fun SynthiaAppShell(viewModel: SynthiaViewModel = viewModel()) {
                 onCompileCustomRule = viewModel::compileCustomRule,
                 onEvaluateAndSave = viewModel::runEvaluatorAndSave,
                 onStepWorld = viewModel::stepCodexWorld,
+                deckState = deckState,
+                onPrevSlide = viewModel::prevSlide,
+                onNextSlide = viewModel::nextSlide,
+                onSelectSlide = viewModel::selectSlide,
+                onCaptureSlide = viewModel::captureCurrentSlide,
+                onMorphIntoTarget = viewModel::morphIntoTargetForm,
             )
 
             if (showDevRecoverySheet) {
@@ -186,6 +194,8 @@ private fun SynthiaAppShell(viewModel: SynthiaViewModel = viewModel()) {
                     onToggleHum = viewModel::toggleHum,
                     onToggleSpeech = viewModel::toggleSpeech,
                     onCyclePalette = viewModel::cyclePalette,
+                    onTeachButtons = viewModel::teachSwarmButtons,
+                    onMorphIntoTarget = viewModel::morphIntoTargetForm,
                 )
             }
         }

@@ -60,6 +60,7 @@ import com.example.core.swarm.MorphPageState
 import com.example.core.swarm.NodeForm
 import com.example.core.swarm.OrganismPurpose
 import com.example.core.swarm.PageZone
+import com.example.core.swarm.SwarmDeckState
 import com.example.data.CodexEvaluationEntity
 import com.example.ui.CodexUiState
 import com.example.ui.HexCodecUiState
@@ -77,6 +78,7 @@ import com.example.ui.components.MorphLabPanel
 import com.example.ui.components.NutrientMetabolismPanel
 import com.example.ui.components.OrganismBodyPanel
 import com.example.ui.components.PurposeDirectivePanel
+import com.example.ui.components.SlideDeckPanel
 import com.example.ui.components.SurfacePiecesPanel
 import com.example.ui.components.TernaryTemporalPanel
 import com.example.ui.components.ThroatDirectivePanel
@@ -117,6 +119,7 @@ fun MorphCanvasPage(
     onManifest: () -> Unit,
     onUndo: () -> Unit,
     onPressPiece: (String) -> Unit,
+    onTeachButtons: () -> Unit,
     onSceneToneChange: (Float) -> Unit,
     onToggleAutoManifest: () -> Unit,
     onToggleHum: () -> Unit,
@@ -146,6 +149,12 @@ fun MorphCanvasPage(
     onCompileCustomRule: (String) -> Unit,
     onEvaluateAndSave: () -> Unit,
     onStepWorld: (Float, Float) -> Unit,
+    deckState: SwarmDeckState,
+    onPrevSlide: () -> Unit,
+    onNextSlide: () -> Unit,
+    onSelectSlide: (Int) -> Unit,
+    onCaptureSlide: () -> Unit,
+    onMorphIntoTarget: (InterfaceRecipeId) -> Unit,
 ) {
     val crownNodes = morphPageState.nodes.filter { it.zone == PageZone.CROWN }
     val primaryNodes = morphPageState.nodes.filter { it.zone == PageZone.PRIMARY_FIELD }
@@ -174,7 +183,7 @@ fun MorphCanvasPage(
             } else {
                 when (node.recipeId) {
                     InterfaceRecipeId.ORGANISM_BODY -> OrganismBodyPanel(organismState, onTouchBody = onTouchBody, onClearTouch = onClearTouch)
-                    InterfaceRecipeId.SURFACE_PIECES -> SurfacePiecesPanel(organismState, onPressPiece = onPressPiece)
+                    InterfaceRecipeId.SURFACE_PIECES -> SurfacePiecesPanel(organismState, onPressPiece = onPressPiece, onTeachButtons = onTeachButtons)
                     InterfaceRecipeId.PURPOSE_DIRECTIVE -> PurposeDirectivePanel(organismState, onSetPurpose = onSetPurpose)
                     InterfaceRecipeId.NUTRIENT_METABOLISM -> NutrientMetabolismPanel(organismState, onFeed = onFeed, onRest = onRest, onFeedback = onFeedback)
                     InterfaceRecipeId.THROAT_UTTERANCE -> ThroatDirectivePanel(
@@ -197,7 +206,7 @@ fun MorphCanvasPage(
                         onMaterializeRecipe = onMaterializeRecipe,
                         onDeleteRecipe = onDeleteRecipe,
                     )
-                    InterfaceRecipeId.MORPH_LAB -> MorphLabPanel(morphState, onTapCanvas = onTapMorphCanvas, onStepAutomaton = onStepAutomaton, onStepAll = onStepAllMorph, onSeedCluster = onSeedMorphCluster, onClear = onClearMorph)
+                    InterfaceRecipeId.MORPH_LAB -> MorphLabPanel(morphState, onTapCanvas = onTapMorphCanvas, onStepAutomaton = onStepAutomaton, onStepAll = onStepAllMorph, onSeedCluster = onSeedMorphCluster, onTeachButton = onTeachButtons, onClear = onClearMorph)
                     InterfaceRecipeId.HEX_ADDRESS_EXPLORER -> HexAddressPanel(hexState, onUpdateAddress = onUpdateAddress, onStepAddress = onStepAddress)
                     InterfaceRecipeId.WALSH_BLOCK_CODEC -> WalshCodecPanel(hexState, onSelectPreset = onSelectPreset, onToggleBlockCell = onToggleBlockCell, onSelectTier = onSelectTier)
                     InterfaceRecipeId.TERNARY_TEMPORAL_ALU -> TernaryTemporalPanel(hexState, onSetTrits = onSetTrits, onFireTemporalGate = onFireTemporalGate, onResetTemporalGate = onResetTemporalGate)
@@ -205,6 +214,13 @@ fun MorphCanvasPage(
                     InterfaceRecipeId.RESONANCE_ATO_NET -> AtoHebbianPanel(codexState, onReinforceNetwork = onReinforceNetwork)
                     InterfaceRecipeId.AUTOCODE_VM_GATES -> AutoCodeVmPanel(codexState, evaluationHistory = evaluationHistory, onExecuteRule = onExecuteRule, onCompileCustomRule = onCompileCustomRule, onEvaluateAndSave = onEvaluateAndSave)
                     InterfaceRecipeId.WORLD_AUTONOVEL_MAP -> KleinWorldPanel(codexState, onSelectPreset = onSelectCodexPreset, onStepWorld = onStepWorld)
+                    InterfaceRecipeId.PRESENTATION_DECK -> SlideDeckPanel(
+                        deckState = deckState,
+                        onPrevSlide = onPrevSlide,
+                        onNextSlide = onNextSlide,
+                        onSelectSlide = onSelectSlide,
+                        onCaptureSlide = onCaptureSlide,
+                    )
                     null -> Unit
                 }
             }
@@ -280,6 +296,60 @@ fun MorphCanvasPage(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            FlowRow(
+                                modifier = Modifier.padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Surface(
+                                    color = Color(0xFF0E1B2B),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.dp, MintAccent.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onTeachButtons() }
+                                        .testTag("header_teach_buttons"),
+                                ) {
+                                    Text(
+                                        text = "Teach Buttons (${organismState.buttonLesson?.liveCount ?: 0})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MintAccent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                                Surface(
+                                    color = Color(0xFF0E1B2B),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onMorphIntoTarget(InterfaceRecipeId.WORLD_AUTONOVEL_MAP) }
+                                        .testTag("header_morph_3d_world"),
+                                ) {
+                                    Text(
+                                        text = "Become 3D World",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CyanAccent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                                Surface(
+                                    color = Color(0xFF0E1B2B),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.dp, VioletAccent.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onMorphIntoTarget(InterfaceRecipeId.PRESENTATION_DECK) }
+                                        .testTag("header_morph_slide_deck"),
+                                ) {
+                                    Text(
+                                        text = "Become Slide Deck",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VioletAccent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                         OutlinedButton(
@@ -310,6 +380,7 @@ fun MorphCanvasPage(
                         onIngestFileClick = onIngestFileClick,
                         onOpenDevRecovery = onOpenDevRecovery,
                         onMaterializeRecipe = onMaterializeRecipe,
+                        onMorphIntoTarget = onMorphIntoTarget,
                     )
                 }
             } else {
@@ -437,6 +508,7 @@ private fun MinimalSeedWorkspace(
     onIngestFileClick: () -> Unit,
     onOpenDevRecovery: () -> Unit,
     onMaterializeRecipe: (String) -> Unit,
+    onMorphIntoTarget: (InterfaceRecipeId) -> Unit,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -514,6 +586,18 @@ private fun MinimalSeedWorkspace(
                     Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Recovery & Recipes")
+                }
+                OutlinedButton(
+                    onClick = { onMorphIntoTarget(InterfaceRecipeId.WORLD_AUTONOVEL_MAP) },
+                    modifier = Modifier.testTag("seed_morph_3d_button"),
+                ) {
+                    Text("-> 3D World")
+                }
+                OutlinedButton(
+                    onClick = { onMorphIntoTarget(InterfaceRecipeId.PRESENTATION_DECK) },
+                    modifier = Modifier.testTag("seed_morph_deck_button"),
+                ) {
+                    Text("-> Slide Deck")
                 }
             }
 
@@ -606,6 +690,7 @@ private fun MorphNodeContainer(
 
         NodeForm.COMPACT_TILE -> {
             Card(
+                onClick = onToggleForm,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
                 modifier = Modifier

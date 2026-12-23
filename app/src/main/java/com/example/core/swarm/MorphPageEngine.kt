@@ -133,12 +133,20 @@ enum class InterfaceRecipeId(
         summary = "Semantic rule compiler, sandbox registers & formal acceptance invariants",
     ),
     WORLD_AUTONOVEL_MAP(
-        title = "Klein World & AutoNovel",
+        title = "3D World & Klein Map",
         pillar = OntologicalPillar.SPACE,
         planetary = PlanetaryBody.JUPITER,
         preferredGate = 56,
         compactBytes = 450,
-        summary = "Generated chapters, chunk-streamed spatial map & skeletal kinematics",
+        summary = "Interactive 3D perspective world, articulated avatar, chunks & Klein chapters",
+    ),
+    PRESENTATION_DECK(
+        title = "Swarm Slide Deck",
+        pillar = OntologicalPillar.DESIGN,
+        planetary = PlanetaryBody.MERCURY,
+        preferredGate = 62,
+        compactBytes = 310,
+        summary = "Simple PowerPoint-style expressive slide sequence compiled from recipes & world state",
     );
 
     fun ontologicalAddress(tick: Int): OntologicalAddress = OntologicalAddress.addressEntity(
@@ -240,6 +248,7 @@ object MorphPageEngine {
         autoMorphEnabled: Boolean,
         previousNodes: List<MaterializedPageNode> = emptyList(),
         previousLog: List<MorphDecisionEntry> = emptyList(),
+        allowLayoutShift: Boolean = true,
     ): MorphPageState {
         val totalCatalogBytes = InterfaceRecipeId.entries.sumOf { it.compactBytes } +
             vaultState.entries.sumOf { it.recipe.originalBytes }
@@ -253,9 +262,19 @@ object MorphPageEngine {
         // Check low-space / dormant state
         val isLowSpaceDormant = vaultState.lowSpaceModeActive && pinnedRecipes.isEmpty()
 
+        // If layout shifting is locked (background 650ms heartbeat) and we already have stable nodes,
+        // preserve existing topology, zones, and forms so clickable buttons never jump under the user's finger!
+        val prevById = previousNodes.associateBy { it.id }
+
         // Decide whole-page topology
         val topology = when {
             isLowSpaceDormant -> MorphLayoutTopology.MINIMAL_SEED
+            !allowLayoutShift && previousNodes.isNotEmpty() -> when {
+                snap.pressure >= 0.78 || expandedNodeIds.size >= 3 -> MorphLayoutTopology.FULL_MANIFEST
+                previousNodes.any { it.zone == PageZone.WEAVE_LEFT } -> MorphLayoutTopology.DUAL_WEAVE
+                dominantPillar == OntologicalPillar.MOVEMENT -> MorphLayoutTopology.LINEAR_STREAM
+                else -> MorphLayoutTopology.HEX_MATRIX
+            }
             snap.pressure >= 0.78 || expandedNodeIds.size >= 3 -> MorphLayoutTopology.FULL_MANIFEST
             dominantPillar == OntologicalPillar.MOVEMENT -> MorphLayoutTopology.LINEAR_STREAM
             dominantPillar == OntologicalPillar.EVOLUTION || dominantPillar == OntologicalPillar.DESIGN -> MorphLayoutTopology.DUAL_WEAVE
@@ -267,6 +286,8 @@ object MorphPageEngine {
 
         if (!isLowSpaceDormant) {
             InterfaceRecipeId.entries.forEach { recipe ->
+                val id = "iface_${recipe.name}"
+                val prevNode = prevById[id]
                 val isPinned = recipe in pinnedRecipes
                 val isSuppressed = recipe in suppressedRecipes && !isPinned
 
@@ -276,21 +297,28 @@ object MorphPageEngine {
                 }
 
                 val eval = scoreRecipe(recipe, snap, morphState, chart, vaultState)
-                val shouldMaterialize = isPinned || (autoMorphEnabled && eval.score >= eval.threshold) ||
-                    ("iface_${recipe.name}" in expandedNodeIds)
+                val shouldMaterialize = if (!allowLayoutShift && previousNodes.isNotEmpty()) {
+                    prevNode != null || isPinned || (id in expandedNodeIds)
+                } else {
+                    isPinned || (autoMorphEnabled && eval.score >= eval.threshold) || (id in expandedNodeIds)
+                }
 
                 if (!shouldMaterialize) {
                     dormant += recipe
                     return@forEach
                 }
 
-                val id = "iface_${recipe.name}"
                 val addr = recipe.ontologicalAddress(snap.tick)
-                val zone = assignZone(recipe.pillar, eval.score, topology, addr.house)
+                val zone = if (!allowLayoutShift && prevNode != null) {
+                    prevNode.zone
+                } else {
+                    assignZone(recipe.pillar, eval.score, topology, addr.house)
+                }
                 val form = when {
                     id in expandedNodeIds -> NodeForm.EXPANDED_PANEL
                     id in collapsedNodeIds -> NodeForm.COLLAPSED_CHIP
-                    eval.score >= 0.72f || isPinned -> NodeForm.EXPANDED_PANEL
+                    !allowLayoutShift && prevNode != null -> prevNode.form
+                    eval.score >= 0.66f || isPinned -> NodeForm.EXPANDED_PANEL
                     eval.score >= 0.45f -> NodeForm.COMPACT_TILE
                     else -> NodeForm.COLLAPSED_CHIP
                 }
@@ -316,8 +344,6 @@ object MorphPageEngine {
                 )
             }
         } else {
-            // Even in Minimal Seed dormant mode, explicitly keep anything Dev-pinned dormant check -> handled above,
-            // otherwise mark all catalog recipes dormant to reclaim memory.
             dormant.addAll(InterfaceRecipeId.entries)
         }
 
@@ -360,9 +386,14 @@ object MorphPageEngine {
             )
         }
 
-        // Sort nodes deterministically within zones by resonance descending
+        val prevIndexById = previousNodes.mapIndexed { idx, node -> node.id to idx }.toMap()
+        // Sort nodes deterministically within zones; lock previous order during background heartbeats
         val sortedNodes = chosen.sortedWith(
             compareBy<MaterializedPageNode> { it.zone.ordinal }
+                .thenBy {
+                    if (!allowLayoutShift && prevIndexById.containsKey(it.id)) prevIndexById.getValue(it.id)
+                    else Int.MAX_VALUE
+                }
                 .thenByDescending { it.resonanceScore }
                 .thenBy { it.title }
         )
@@ -567,12 +598,22 @@ object MorphPageEngine {
                 )
             }
             InterfaceRecipeId.WORLD_AUTONOVEL_MAP -> {
-                val s = 0.28f + (if (snap.purpose == OrganismPurpose.VOICE_MANIFEST) 0.28f else 0f) + dimAct * 0.28f + dayMatch
+                val s = 0.42f + (if (snap.purpose == OrganismPurpose.VOICE_MANIFEST || snap.purpose == OrganismPurpose.GROW_AND_MORPH) 0.22f else 0f) + dimAct * 0.28f + dayMatch
                 ScoredEval(
                     score = s.coerceIn(0f, 1f),
-                    threshold = 0.60f,
-                    whenTrigger = "Space/Narrative expansion (T${snap.tick})",
-                    whyReason = "Spatial World & Klein AutoNovel expanded from Space pillar & story keywords",
+                    threshold = 0.54f,
+                    whenTrigger = "3D Space expansion (T${snap.tick})",
+                    whyReason = "Interactive 3D perspective world & Klein AutoNovel expanded from Space pillar",
+                )
+            }
+            InterfaceRecipeId.PRESENTATION_DECK -> {
+                val hasContent = vaultState.activeBuild != null || snap.surfacePieces.isNotEmpty()
+                val s = (if (hasContent) 0.58f else 0.36f) + dimAct * 0.22f + dayMatch
+                ScoredEval(
+                    score = s.coerceIn(0f, 1f),
+                    threshold = 0.54f,
+                    whenTrigger = "Slide sequence compiled (${vaultState.entries.size} sources)",
+                    whyReason = "PowerPoint EXPRESSES form compiled from Swarm telemetry, 3D world & active recipe",
                 )
             }
         }

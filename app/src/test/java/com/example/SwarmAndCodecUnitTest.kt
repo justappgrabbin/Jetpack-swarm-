@@ -208,4 +208,86 @@ class SwarmAndCodecUnitTest {
         assertTrue(activePage.nodes.any { it.userRecipe?.id == recipe.id })
         assertTrue(activePage.decisionLog.any { it.verb == "MATERIALIZED" })
     }
+
+    @Test
+    fun `swarm learns button ontology keeps materialized buttons across steps and compiles slide deck`() {
+        val engine = OrganismEngine()
+        val wired = engine.teachButtons()
+        assertTrue(wired > 0)
+
+        // Teach HexaMorph control button too
+        val morph0 = HexaMorphEngine.createInitialState(seed = 17L)
+        val morph1 = HexaMorphEngine.teachControlButton(morph0)
+        assertTrue(morph1.automata.isNotEmpty())
+
+        val primitives = engine.body.basePrimitives.keys + engine.body.localPrimitives.keys
+        val lesson = com.example.core.swarm.FormOntologyEngine.buildLesson(
+            pieces = engine.snapshot().surfacePieces,
+            automata = morph1.automata,
+            availablePrimitives = primitives,
+        )
+        assertTrue(lesson.liveCount > 0)
+        assertEquals(0, lesson.deadCount)
+
+        // Materialized btn_* and rcp_* controls survive subsequent organism step ticks and respond to presses
+        val firstKey = engine.snapshot().surfacePieces.first().key
+        val pressResult = engine.pressSurfacePiece(firstKey)
+        assertTrue(pressResult.isNotBlank() && !pressResult.contains("missing"))
+        repeat(8) { engine.dispatch(OrganismEvent.Step) }
+        assertTrue(engine.snapshot().surfacePieces.any { it.key == firstKey })
+
+        // PowerPoint-style slide deck compiles passive EXPRESSES slides cleanly from live swarm + world state
+        val chart = com.example.core.ontology.HumanDesignEngine.generateChart(
+            entityId = "deck_user",
+            whoName = "Presenter",
+            roleWhat = "Synthesizer",
+            whereScene = "Observatory",
+            daysSinceJ2000 = com.example.core.ontology.HumanDesignEngine.birthDateToEpochDays(1994, 6, 15, 14, 0),
+        )
+        val world = com.example.core.world.WorldGenerator.generateWorld(
+            seed = 42L,
+            universeTitle = "Astrolabe Meridian",
+            characterSeeds = listOf(Triple("Orin", "Navigator", chart)),
+            inspirationPalette = emptyList(),
+            weather = com.example.core.world.WeatherMode.CLEAR_TWILIGHT,
+        )
+        val deck = com.example.core.swarm.FormOntologyEngine.compileDeck(
+            snap = engine.snapshot(),
+            worldState = world,
+            activeRecipe = null,
+            chapters = emptyList(),
+        )
+        assertTrue(deck.slides.size >= 3)
+        assertTrue(deck.slides.all { it.isPassiveExpression })
+
+        // Background heartbeats (allowLayoutShift = false) preserve materialized zones & forms
+        val page0 = com.example.core.swarm.MorphPageEngine.evaluatePage(
+            snap = engine.snapshot(),
+            morphState = morph1,
+            chart = chart,
+            vaultState = com.example.ui.RecipeVaultState(),
+            expandedNodeIds = emptySet(),
+            collapsedNodeIds = emptySet(),
+            pinnedRecipes = setOf(com.example.core.swarm.InterfaceRecipeId.PRESENTATION_DECK),
+            suppressedRecipes = emptySet(),
+            autoMorphEnabled = true,
+        )
+        repeat(5) { engine.dispatch(OrganismEvent.Step) }
+        val page1 = com.example.core.swarm.MorphPageEngine.evaluatePage(
+            snap = engine.snapshot(),
+            morphState = morph1,
+            chart = chart,
+            vaultState = com.example.ui.RecipeVaultState(),
+            expandedNodeIds = emptySet(),
+            collapsedNodeIds = emptySet(),
+            pinnedRecipes = setOf(com.example.core.swarm.InterfaceRecipeId.PRESENTATION_DECK),
+            suppressedRecipes = emptySet(),
+            autoMorphEnabled = true,
+            previousNodes = page0.nodes,
+            previousLog = page0.decisionLog,
+            allowLayoutShift = false,
+        )
+        assertEquals(page0.nodes.map { it.id to it.zone }, page1.nodes.map { it.id to it.zone })
+        assertEquals(page0.nodes.map { it.id to it.form }, page1.nodes.map { it.id to it.form })
+    }
 }
